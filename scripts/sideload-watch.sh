@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# iphone-sideload watcher. Installs your apps on an iPhone with a free Apple ID, using isideload.
+#
+# Run by launchd every minute (installs only when the iPhone is reachable and a signature is
+# close to expiring) and by the menu bar app on demand (SIDELOAD_FORCE=1).
+#
+#   sideload-watch.sh --list          print the configured app names, one per line
+#   SIDELOAD_FORCE=1                  install now, ignoring the timer and the Bonjour check
+#   SIDELOAD_ONLY=<name>              limit a run to one app
+#
+# Config: ~/.config/iphone-sideload/config.sh (see config.example.sh).
+set -uo pipefail
+
+CONFIG="${SIDELOAD_CONFIG:-$HOME/.config/iphone-sideload/config.sh}"
+[[ -f "$CONFIG" ]] || { echo "No config at $CONFIG. Run install.sh first." >&2; exit 1; }
+# shellcheck source=/dev/null
+source "$CONFIG"
+
+PERIOD=$((7 * 86400))          # free Apple ID signature lifetime
+MIN_LEFT=$((2 * 86400))        # re-sign when less than this is left
+COOLDOWN=3600                  # after an attempt, wait before trying the same app again
+STATE="$HOME/.local/state/iphone-sideload"; mkdir -p "$STATE"
+FORCE="${SIDELOAD_FORCE:-}"; ONLY="${SIDELOAD_ONLY:-}"
+STOPPED=""                     # set when a problem affects every app (no iPhone, no login server)
+iout=""; irc=0; now=$(date +%s)
+
+log() { echo "$(date '+%F %T') $*" >> "$STATE/watch.log"; }
+notify() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1; }
+read_stamp() { cat "$STATE/$1" 2>/dev/null || echo 0; }
+
+# Names of every configured app: repo folder names, then local IPA names.
+app_names() {
+  local r e
+  for r in ${APP_REPOS[@]+"${APP_REPOS[@]}"}; do basename "$r"; done
+  for e in ${LOCAL_IPAS[@]+"${LOCAL_IPAS[@]}"}; do echo "${e%%=*}"; done
+}
+if [[ "${1:-}" == "--list" ]]; then app_names; exit 0; fi
+
+# Run isideload-install, rotating through the anisette servers while they are unreachable.
+# Sets iout (combined output) and irc (exit status).
+install_ipa() {
+  local acct="$1" pw="$2" ipa="$3" u
+  for u in ${ANISETTE_URLS[@]+"${ANISETTE_URLS[@]}"}; do
+    iout=$(ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
+    printf '%s\n' "$iout" >> "$STATE/isideload.log"
+    if (( irc == 0 )) || [[ "$iout" != *anisette* ]]; then return; fi
+    log "anisette server $u unreachable; trying the next one"
+  done
+}
+
+# Background runs only act when the iPhone is reachable: over USB, or advertising Wi-Fi sync.
+# (The " Add " match skips dns-sd's header line, which also names the service.)
+if [[ -z "$FORCE" ]]; then
+  if ! ioreg -p IOUSB -l -w0 2>/dev/null | grep -q '"USB Product Name" = "iPhone' \
+     && ! timeout 4 dns-sd -B _apple-mobdev2._tcp local. 2>/dev/null | grep -q ' Add '; then
+    exit 0
+  fi
+fi
+
+# One app. $1 name, $2 repo folder (empty for a local IPA), $3 local IPA path (empty for a repo).
+# Returns 2 when the problem affects every app, so the caller stops.
+run_app() {
+  local name="$1" repo="$2" ipa="$3" left why out acct pw
+  left=$(( $(read_stamp "$name.signed") + PERIOD - now ))
+  if [[ -z "$FORCE" ]]; then
+    (( left >= MIN_LEFT )) && return 0                          # still fresh
+    (( now - $(read_stamp "$name.tried") < COOLDOWN )) && return 0
+  fi
+  echo "$now" > "$STATE/$name.tried"
+
+  why="$(( left / 3600 ))h left on signature"
+  (( $(read_stamp "$name.signed") == 0 )) && why="never sideloaded"
+  [[ -n "$FORCE" ]] && why="manual install requested"
+  log "$name: $why; refreshing"
+
+  if [[ -n "$repo" ]]; then
+    # IPA_DIR: launchd jobs can't write to ~/Downloads (macOS privacy), so keep the .ipa in state.
+    if ! out=$(IPA_DIR="$STATE/ipa" "$repo/install-latest.sh" --no-launch 2>&1); then
+      log "$name: install-latest.sh failed: $(echo "$out" | tail -3 | tr '\n' ' ')"
+      notify "iPhone: $name failed" "Could not fetch the latest build. See watch.log."
+      return 0
+    fi
+    ipa=$(echo "$out" | sed -n 's/^iOS app: \(.*\) (sideload.*/\1/p' | tail -1)
+    [[ -f "$ipa" ]] || { log "$name: no .ipa found in output"; return 0; }
+  elif [[ ! -f "$ipa" ]]; then
+    log "$name: local IPA not found: $ipa"
+    notify "iPhone: $name" "IPA not found: $ipa"
+    return 0
+  fi
+
+  acct=$(security find-generic-password -s "$KEYCHAIN_SERVICE" 2>/dev/null | sed -n 's/.*"acct"<blob>="\(.*\)"/\1/p')
+  pw=$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)
+  if [[ -n "$acct" && -n "$pw" ]]; then
+    install_ipa "$acct" "$pw" "$ipa"
+  else
+    iout="no Keychain item $KEYCHAIN_SERVICE"; irc=1
+  fi
+
+  if (( irc == 0 )); then
+    echo "$now" > "$STATE/$name.signed"
+    log "$name: installed on iPhone via isideload ($(basename "$ipa"))"
+    notify "iPhone: $name installed" "$(basename "$ipa") is on your iPhone"
+  elif [[ "$iout" == *"No devices found"* ]]; then
+    log "$name: no iPhone reachable over USB or Wi-Fi"
+    notify "iPhone Sideload" "No iPhone found. Connect it by USB or Wi-Fi and try again."
+    return 2
+  elif [[ "$iout" == *anisette* ]]; then
+    log "$name: all anisette servers unreachable ($(echo "${ANISETTE_URLS[*]}"))"
+    notify "iPhone Sideload" "Apple login servers are all unreachable. Try again later."
+    return 2
+  else
+    log "$name: isideload failed (exit $irc); opening Sideloadly"
+    open -a Sideloadly "$ipa"
+    notify "iPhone: $name ready" "Click Start in Sideloadly to re-sign"
+  fi
+  return 0
+}
+
+for r in ${APP_REPOS[@]+"${APP_REPOS[@]}"}; do
+  name=$(basename "$r")
+  [[ -n "$ONLY" && "$name" != "$ONLY" ]] && continue
+  run_app "$name" "$r" ""; (( $? == 2 )) && { STOPPED=1; break; }
+done
+if [[ -z "$STOPPED" ]]; then
+  for e in ${LOCAL_IPAS[@]+"${LOCAL_IPAS[@]}"}; do
+    name="${e%%=*}"; path="${e#*=}"
+    [[ -n "$ONLY" && "$name" != "$ONLY" ]] && continue
+    run_app "$name" "" "$path"; (( $? == 2 )) && { STOPPED=1; break; }
+  done
+fi
+
+# Non-zero tells the menu app to stop chaining installs.
+[[ -n "$STOPPED" ]] && exit 1
+exit 0

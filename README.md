@@ -1,0 +1,75 @@
+# iphone-sideload
+
+Install your own iOS apps on your iPhone from a Mac with a free Apple ID. No paid developer account and no Xcode project needed. A watcher re-signs the apps before the 7-day signature expires, and a menu bar app installs any of them on demand.
+
+## What it does
+
+- **Watches for the iPhone** over USB or Wi-Fi sync. When an app's signature is close to expiring (less than 2 days left), it re-signs and installs the latest build.
+- **Gets the latest build** from apps you build yourself: any folder with an `install-latest.sh` that downloads the newest release `.ipa`. Or it uses a local `.ipa` file.
+- **Signs and installs headless** with [isideload](https://github.com/nab138/isideload) (MIT). Your Apple ID password comes from the macOS Keychain. After the first 2FA prompt, later runs don't ask again.
+- **Survives a down Apple login server.** It tries a list of anisette servers in turn.
+- **Menu bar app** with one item per app and an **Install All** item.
+
+## Requirements
+
+- A Mac on macOS 13 or later, with Xcode Command Line Tools (`xcode-select --install`)
+- [Homebrew](https://brew.sh), then `brew install rust` (the installer builds isideload)
+- A free Apple ID, and an iPhone that trusts this Mac
+- For apps fetched from GitHub: [`gh`](https://cli.github.com), logged in
+
+## Quick start
+
+```sh
+git clone https://github.com/Qerope/iphone-sideload.git
+cd iphone-sideload
+./install.sh
+```
+
+Then:
+
+1. Edit `~/.config/iphone-sideload/config.sh` and list your apps.
+2. Store your Apple ID password in the Keychain. Terminal prompts for it, so it stays out of your shell history:
+   ```sh
+   security add-generic-password -s sideload-apple -a "<your-apple-id>" -w
+   ```
+3. Plug the iPhone in once and run the first login in Terminal. This is the only step that asks for a 2FA code:
+   ```sh
+   ~/.local/bin/isideload-install "<your-apple-id>" "$(security find-generic-password -s sideload-apple -w)" "<app>.ipa"
+   ```
+4. Use the menu bar icon, or wait. The watcher runs every minute and acts when the iPhone is reachable.
+
+Full steps are in [docs/setup.md](docs/setup.md).
+
+## How it's laid out
+
+| Path | What |
+| --- | --- |
+| `install.sh` | Installs everything below for the current user |
+| `scripts/sideload-watch.sh` | The watcher (runs every minute, and on demand from the menu) |
+| `config.example.sh` | Settings template, copied to `~/.config/iphone-sideload/config.sh` |
+| `menu/` | Menu bar app source (Swift, built with `swiftc`) |
+| `launchd/` | LaunchAgent templates for the watcher and the menu |
+| `patches/isideload-anisette-url.patch` | Makes isideload's anisette server configurable |
+
+## Docs
+
+- [Setup](docs/setup.md): prerequisites, configuration, first login
+- [How it works](docs/how-it-works.md): detection, signature timers, server rotation, logs
+- [Troubleshooting](docs/troubleshooting.md): the errors you're likely to see
+- [Security and limits](docs/security.md): where your password lives, third-party servers, Apple's free-account limits
+
+## Limits
+
+- Free Apple IDs sign an app for **7 days**. The watcher renews it before that.
+- Apple caps how many app IDs a free account can register per week. Each app with extensions uses several. Installs fail when the cap is reached.
+- The anisette servers are third-party public services, and they come and go. Keep a few in `ANISETTE_URLS`.
+- isideload is a library that is still being rewritten upstream. This repo pins a commit and applies one patch.
+
+## Credits
+
+- [isideload](https://github.com/nab138/isideload) by nab138 (MIT). The patch in this repo modifies its `examples/minimal`.
+- Sideloadly is used as an optional fallback when isideload fails.
+
+## License
+
+No license yet. All rights reserved until one is added.

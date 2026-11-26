@@ -1,0 +1,24 @@
+diff --git a/examples/minimal/src/main.rs b/examples/minimal/src/main.rs
+index 2e26449..f40104a 100644
+--- a/examples/minimal/src/main.rs
++++ b/examples/minimal/src/main.rs
+@@ -107,9 +107,16 @@ async fn main() {
+ 
+     let account = AppleAccount::builder(apple_id)
+         .anisette_provider(
+-            RemoteV3AnisetteProvider::default()
+-                .unwrap()
+-                .set_serial_number("2".to_string()),
++            {
++                // ANISETTE_URL overrides the default anisette server (e.g. when it is down).
++                let provider = RemoteV3AnisetteProvider::default()
++                    .unwrap()
++                    .set_serial_number("2".to_string());
++                match env::var("ANISETTE_URL") {
++                    Ok(url) => provider.set_url(&url),
++                    Err(_) => provider,
++                }
++            },
+         )
+         .login(apple_password, get_2fa_code)
+         .await;

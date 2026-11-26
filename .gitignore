@@ -1,0 +1,9 @@
+# Never commit builds, signing material, or personal settings.
+*.ipa
+*.mobileprovision
+*.p12
+*.zip
+config.sh
+.env
+.DS_Store
+build/
