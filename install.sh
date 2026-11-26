@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Installs iphone-sideload for the current user:
 #   ~/.local/bin/sideload-watch.sh          the watcher
+#   ~/.local/bin/pyd-pairing.py             reads the iPhone's pairing file from usbmuxd (for Pyd)
 #   ~/.local/bin/isideload-install          isideload's installer, built from upstream + patches/
 #   ~/Applications/Sideload Menu.app        the menu bar app
 #   ~/Library/LaunchAgents/com.iphone-sideload.*.plist   watcher (every minute) and menu (at login)
@@ -27,6 +28,7 @@ mkdir -p "$BIN" "$SHARE" "$CONF" "$APPS" "$AGENTS" "$HOME/.local/state/iphone-si
 
 step "Watcher"
 install -m 755 "$HERE/scripts/sideload-watch.sh" "$BIN/sideload-watch.sh"
+install -m 755 "$HERE/scripts/pyd-pairing.py" "$BIN/pyd-pairing.py"
 if [[ -f "$CONF/config.sh" ]]; then
   echo "Keeping existing $CONF/config.sh"
 else

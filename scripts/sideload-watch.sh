@@ -48,6 +48,36 @@ install_ipa() {
   done
 }
 
+# Pyd integration (PYD_SSH): hand each fetched .ipa to the Pyd server, so the iPhone's Apps tab can re-sign
+# it on the phone itself, and keep the phone's pairing file there. Best effort: never blocks a Mac install.
+pyd_ssh() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$PYD_SSH" "$@"; }
+pyd_push_ipa() {
+  local name="$1" ipa="$2" sha
+  [[ -n "${PYD_SSH:-}" ]] || return 0
+  sha=$(shasum -a 256 "$ipa" | cut -d' ' -f1)
+  [[ "$(cat "$STATE/$name.pyd" 2>/dev/null)" == "$sha" ]] && return 0
+  if out=$(pyd_ssh "docker exec -i pyd python admin.py add-ipa" < "$ipa" 2>&1); then
+    echo "$sha" > "$STATE/$name.pyd"; log "$name: added to Pyd ($out)"
+  else
+    log "$name: couldn't add to Pyd: $(echo "$out" | tail -1)"
+  fi
+}
+pyd_push_pairing() {
+  local p sha
+  [[ -n "${PYD_SSH:-}" ]] || return 0
+  (( now - $(read_stamp pyd-pairing.tried) < 86400 )) && return 0
+  p=$(mktemp); trap 'rm -f "$p"' RETURN
+  "$(dirname "$0")/pyd-pairing.py" > "$p" 2>/dev/null || return 0      # no iPhone on USB right now
+  echo "$now" > "$STATE/pyd-pairing.tried"
+  sha=$(shasum -a 256 "$p" | cut -d' ' -f1)
+  [[ "$(cat "$STATE/pyd-pairing" 2>/dev/null)" == "$sha" ]] && return 0
+  if pyd_ssh "docker exec -i pyd python admin.py set-pairing" < "$p" >/dev/null 2>&1; then
+    echo "$sha" > "$STATE/pyd-pairing"; log "uploaded the iPhone's pairing file to Pyd"
+  else
+    log "couldn't upload the pairing file to Pyd"
+  fi
+}
+
 # Background runs only act when the iPhone is reachable: over USB, or advertising Wi-Fi sync.
 # (The " Add " match skips dns-sd's header line, which also names the service.)
 if [[ -z "$FORCE" ]]; then
@@ -56,6 +86,7 @@ if [[ -z "$FORCE" ]]; then
     exit 0
   fi
 fi
+pyd_push_pairing
 
 # One app. $1 name, $2 repo folder (empty for a local IPA), $3 local IPA path (empty for a repo).
 # Returns 2 when the problem affects every app, so the caller stops.
@@ -87,6 +118,8 @@ run_app() {
     notify "iPhone: $name" "IPA not found: $ipa"
     return 0
   fi
+
+  pyd_push_ipa "$name" "$ipa"
 
   acct=$(security find-generic-password -s "$KEYCHAIN_SERVICE" 2>/dev/null | sed -n 's/.*"acct"<blob>="\(.*\)"/\1/p')
   pw=$(security find-generic-password -s "$KEYCHAIN_SERVICE" -w 2>/dev/null)

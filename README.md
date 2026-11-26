@@ -9,6 +9,7 @@ Install your own iOS apps on your iPhone from a Mac with a free Apple ID. No pai
 - **Signs and installs headless** with [isideload](https://github.com/nab138/isideload) (MIT). Your Apple ID password comes from the macOS Keychain. After the first 2FA prompt, later runs don't ask again.
 - **Survives a down Apple login server.** It tries a list of anisette servers in turn.
 - **Menu bar app** with one item per app and an **Install All** item.
+- **Works with [Pyd](https://github.com/Qerope/Pyd)'s Apps tab (optional).** Set `PYD_SSH`, and every build the watcher fetches is also added to Pyd, along with the iPhone's pairing file. Away from the Mac, the iPhone then re-signs and installs those apps on itself through LocalDevVPN, like SideStore. See [How it works](docs/how-it-works.md#pyd-the-iphone-refreshes-itself).
 
 ## Requirements
 
@@ -49,6 +50,7 @@ Full steps are in [docs/setup.md](docs/setup.md).
 | `config.example.sh` | Settings template, copied to `~/.config/iphone-sideload/config.sh` |
 | `menu/` | Menu bar app source (Swift, built with `swiftc`) |
 | `launchd/` | LaunchAgent templates for the watcher and the menu |
+| `scripts/pyd-pairing.py` | Reads the iPhone's pairing file from usbmuxd, for Pyd |
 | `patches/isideload-anisette-url.patch` | Makes isideload's anisette server configurable |
 
 ## Docs

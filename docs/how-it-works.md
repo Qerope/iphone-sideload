@@ -48,3 +48,14 @@ If isideload fails for any other reason, the watcher opens the `.ipa` in Sideloa
 - `~/.local/state/iphone-sideload/watch.log`: one line per decision and result. Start here.
 - `~/.local/state/iphone-sideload/isideload.log`: isideload's full output.
 - `~/.local/state/iphone-sideload/launchd.err`: errors from the background job itself.
+
+## Pyd: the iPhone refreshes itself
+
+With `PYD_SSH` set in the config (your Pyd server's SSH login), the watcher also:
+
+1. **Adds each fetched `.ipa` to Pyd** (`docker exec -i pyd python admin.py add-ipa`), once per new build. It appears in Pyd › Devices › Apps on the iPhone.
+2. **Uploads the iPhone's pairing file** while the phone is connected (at most once a day, and only when it changed). `scripts/pyd-pairing.py` reads it from usbmuxd, so no root and no extra tools are needed. Pyd keeps it encrypted, and the iPhone downloads it.
+
+On the iPhone, Pyd's Apps tab signs through the Pyd server with your Apple ID (Impactor's `plumesign`, using the same anisette servers with failover) and installs through LocalDevVPN. It refreshes apps when fewer than 3 days are left. The Mac path still works as before, so whichever one gets there first renews the app.
+
+**One signing certificate per tool.** isideload and plumesign each make their own development certificate. Apple limits how many certificates an account can have. If plumesign hits that limit, it revokes an older one, and apps signed with the revoked certificate stop opening until they are re-signed. If that happens, re-sign from the side you use most, or use only one of the two signers with an account.

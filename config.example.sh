@@ -20,6 +20,12 @@ ANISETTE_URLS=(
   https://ani.iloader.app
 )
 
+# Pyd (optional): your Pyd server's SSH login, e.g. "ubuntu@204.216.106.35". When set, every .ipa the watcher
+# fetches is also added to the iPhone's Pyd › Devices › Apps list, and the iPhone's pairing file is uploaded
+# while it's plugged in. Then the iPhone re-signs those apps on its own (through LocalDevVPN) when it's away
+# from this Mac. Pyd uses the same anisette servers as ANISETTE_URLS above.
+PYD_SSH=""
+
 # Keychain item that holds your Apple ID (as its account) and password. Create it with:
 #   security add-generic-password -s sideload-apple -a "<your-apple-id>" -w
 KEYCHAIN_SERVICE=sideload-apple
