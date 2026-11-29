@@ -48,7 +48,8 @@ install_ipa() {
   for u in ${ANISETTE_URLS[@]+"${ANISETTE_URLS[@]}"}; do
     iout=$(env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
     printf '%s\n' "$iout" >> "$STATE/isideload.log"
-    if (( irc == 0 )) || [[ "$iout" != *anisette* ]]; then break; fi
+    # Only a failure to reach the anisette server moves on to the next one (normal logs also say "anisette").
+    if (( irc == 0 )) || ! grep -qiE 'failed to [a-z ]*anisette|anisette server returned' <<< "$iout"; then break; fi
     log "anisette server $u unreachable; trying the next one"
   done
   if [[ -n "${PYD_SSH:-}" ]] && (( irc == 0 )); then
