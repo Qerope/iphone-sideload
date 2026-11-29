@@ -132,10 +132,29 @@ pyd_push_pairing() {
   fi
 }
 
-# Background runs only act when the iPhone is reachable: over USB, or advertising Wi-Fi sync.
+# Whether usbmuxd (what isideload connects through) has an iPhone right now, over USB or Wi-Fi.
+# Prints the count; empty when it can't ask (no python3), so the caller falls back to Bonjour.
+usbmux_devices() {
+  xcode-select -p >/dev/null 2>&1 || return 0
+  /usr/bin/python3 - <<'PY' 2>/dev/null
+import socket, struct, plistlib
+s = socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect("/var/run/usbmuxd")
+b = plistlib.dumps({"MessageType": "ListDevices", "ClientVersionString": "iphone-sideload", "ProgName": "iphone-sideload"})
+s.sendall(struct.pack("<IIII", 16 + len(b), 1, 8, 1) + b)
+n = struct.unpack("<I", s.recv(4))[0]; d = b""
+while len(d) < n - 4: d += s.recv(n - 4 - len(d))
+print(len(plistlib.loads(d[12:]).get("DeviceList", [])))
+PY
+}
+
+# Background runs only act when the iPhone is reachable. usbmuxd is the real test (Bonjour under launchd is
+# blocked by Local Network privacy, and sees iPhones usbmuxd can't use); Bonjour is the fallback without python3.
 # (The " Add " match skips dns-sd's header line, which also names the service.)
 if [[ -z "$FORCE" ]]; then
-  if ! ioreg -p IOUSB -l -w0 2>/dev/null | grep -q '"USB Product Name" = "iPhone' \
+  n=$(usbmux_devices)
+  if [[ -n "$n" ]]; then
+    (( n > 0 )) || exit 0
+  elif ! ioreg -p IOUSB -l -w0 2>/dev/null | grep -q '"USB Product Name" = "iPhone' \
      && ! timeout 4 dns-sd -B _apple-mobdev2._tcp local. 2>/dev/null | grep -q ' Add '; then
     exit 0
   fi
