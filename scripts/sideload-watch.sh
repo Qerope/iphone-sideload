@@ -38,6 +38,8 @@ if [[ "${1:-}" == "--list" ]]; then app_names; exit 0; fi
 
 # Run isideload-install, rotating through the anisette servers while they are unreachable.
 # Sets iout (combined output) and irc (exit status).
+# Whether the last isideload run failed to reach its anisette server (its normal logs also mention "anisette").
+anisette_failed() { grep -qiE 'failed to [a-z ]*anisette|anisette server returned' <<< "$iout"; }
 install_ipa() {
   local acct="$1" pw="$2" ipa="$3" u keyenv=()
   if [[ -n "${PYD_SSH:-}" ]]; then
@@ -48,8 +50,13 @@ install_ipa() {
   for u in ${ANISETTE_URLS[@]+"${ANISETTE_URLS[@]}"}; do
     iout=$(env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
     printf '%s\n' "$iout" >> "$STATE/isideload.log"
-    # Only a failure to reach the anisette server moves on to the next one (normal logs also say "anisette").
-    if (( irc == 0 )) || ! grep -qiE 'failed to [a-z ]*anisette|anisette server returned' <<< "$iout"; then break; fi
+    # A dropped connection to the iPhone mid-transfer (common over Wi-Fi) is worth one more try.
+    if (( irc != 0 )) && [[ "$iout" == *"device socket io failed"* ]]; then
+      log "connection to the iPhone dropped during the transfer; trying once more"
+      iout=$(env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
+      printf '%s\n' "$iout" >> "$STATE/isideload.log"
+    fi
+    if (( irc == 0 )) || ! anisette_failed; then break; fi
     log "anisette server $u unreachable; trying the next one"
   done
   if [[ -n "${PYD_SSH:-}" ]] && (( irc == 0 )); then
@@ -175,7 +182,7 @@ run_app() {
     log "$name: no iPhone reachable over USB or Wi-Fi"
     notify "iPhone Sideload" "No iPhone found. Connect it by USB or Wi-Fi and try again."
     return 2
-  elif [[ "$iout" == *anisette* ]]; then
+  elif anisette_failed; then
     log "$name: all anisette servers unreachable ($(echo "${ANISETTE_URLS[*]}"))"
     notify "iPhone Sideload" "Apple login servers are all unreachable. Try again later."
     return 2
