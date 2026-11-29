@@ -1,5 +1,5 @@
 diff --git a/examples/minimal/src/main.rs b/examples/minimal/src/main.rs
-index 2e26449..8ec7f90 100644
+index 2e26449..424f1cd 100644
 --- a/examples/minimal/src/main.rs
 +++ b/examples/minimal/src/main.rs
 @@ -4,10 +4,13 @@ use isideload::{
@@ -18,7 +18,21 @@ index 2e26449..8ec7f90 100644
  };
  use std::{env, path::PathBuf};
  
-@@ -107,16 +110,23 @@ async fn main() {
+@@ -30,7 +33,12 @@ async fn main() {
+     let apple_id = args
+         .get(1)
+         .expect("Please provide the Apple ID to use for installation");
+-    let apple_password = args.get(2).expect("Please provide the Apple ID password");
++    // ISIDELOAD_PASSWORD keeps the password out of the process list (ps shows arguments to every user);
++    // the password argument is then "-".
++    let apple_password: &String = match args.get(2) {
++        Some(p) if p != "-" => p,
++        _ => &env::var("ISIDELOAD_PASSWORD").expect("Please provide the Apple ID password"),
++    };
+     let app_path = PathBuf::from(
+         args.get(3).unwrap_or(&"".to_string()), // .expect("Please provide the path to the app to install"),
+     );
+@@ -107,16 +115,23 @@ async fn main() {
  
      let account = AppleAccount::builder(apple_id)
          .anisette_provider(
@@ -46,7 +60,7 @@ index 2e26449..8ec7f90 100644
          .await
          .expect("Failed to create developer session");
  
-@@ -185,6 +195,24 @@ async fn main() {
+@@ -185,6 +200,24 @@ async fn main() {
          ))
      };
  
@@ -71,7 +85,7 @@ index 2e26449..8ec7f90 100644
      let mut sideloader = SideloaderBuilder::<_, ExtensionsBehaviorCallbackBox>::new(
          dev_session,
          apple_id.to_string(),
-@@ -192,7 +220,7 @@ async fn main() {
+@@ -192,7 +225,7 @@ async fn main() {
      .team_selection(TeamSelection::PromptOnce(team_selection_prompt))
      .max_certs_behavior(MaxCertsBehavior::Prompt(cert_selection_prompt))
      .storage(Box::new(KeyringStorage::new("minimal".to_string())))
@@ -80,7 +94,7 @@ index 2e26449..8ec7f90 100644
      .build();
  
      let result = sideloader
-@@ -205,7 +233,14 @@ async fn main() {
+@@ -205,7 +238,14 @@ async fn main() {
          )
          .await;
      match result {

@@ -68,7 +68,7 @@ Next:
        security add-generic-password -s sideload-apple -a "<your-apple-id>" -w
   3. Plug in the iPhone once, trust the Mac, and run this once in Terminal (it reads the
      password from the Keychain and asks for the 2FA code):
-       $BIN/isideload-install "<your-apple-id>" "\$(security find-generic-password -s sideload-apple -w)" "<app>.ipa"
+       ISIDELOAD_PASSWORD="\$(security find-generic-password -s sideload-apple -w)" $BIN/isideload-install "<your-apple-id>" - "<app>.ipa"
      Later runs do not ask for the 2FA code.
   4. Open the menu bar icon and choose an install.
 Log: $HOME/.local/state/iphone-sideload/watch.log

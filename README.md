@@ -35,7 +35,7 @@ Then:
    ```
 3. Plug the iPhone in once and run the first login in Terminal. This is the only step that asks for a 2FA code:
    ```sh
-   ~/.local/bin/isideload-install "<your-apple-id>" "$(security find-generic-password -s sideload-apple -w)" "<app>.ipa"
+   ISIDELOAD_PASSWORD="$(security find-generic-password -s sideload-apple -w)" ~/.local/bin/isideload-install "<your-apple-id>" - "<app>.ipa"
    ```
 4. Use the menu bar icon, or wait. The watcher runs every minute and acts when the iPhone is reachable.
 

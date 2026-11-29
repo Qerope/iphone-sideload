@@ -40,6 +40,8 @@ if [[ "${1:-}" == "--list" ]]; then app_names; exit 0; fi
 # Sets iout (combined output) and irc (exit status).
 # Whether the last isideload run failed to reach its anisette server (its normal logs also mention "anisette").
 anisette_failed() { grep -qiE 'failed to [a-z ]*anisette|anisette server returned' <<< "$iout"; }
+# The password goes in ISIDELOAD_PASSWORD (a bash prefix assignment, so it's never an argument): arguments
+# show up in `ps` for every user on the Mac, while a process's environment is visible only to you and root.
 install_ipa() {
   local acct="$1" pw="$2" ipa="$3" u keyenv=()
   if [[ -n "${PYD_SSH:-}" ]]; then
@@ -48,12 +50,12 @@ install_ipa() {
     [[ -s "$KEY_IN" ]] && keyenv+=(PYD_KEY_IMPORT="$KEY_IN")
   fi
   for u in ${ANISETTE_URLS[@]+"${ANISETTE_URLS[@]}"}; do
-    iout=$(env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
+    iout=$(ISIDELOAD_PASSWORD="$pw" env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" - "$ipa" 2>&1); irc=$?
     printf '%s\n' "$iout" >> "$STATE/isideload.log"
     # A dropped connection to the iPhone mid-transfer (common over Wi-Fi) is worth one more try.
     if (( irc != 0 )) && [[ "$iout" == *"device socket io failed"* ]]; then
       log "connection to the iPhone dropped during the transfer; trying once more"
-      iout=$(env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
+      iout=$(ISIDELOAD_PASSWORD="$pw" env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" - "$ipa" 2>&1); irc=$?
       printf '%s\n' "$iout" >> "$STATE/isideload.log"
     fi
     if (( irc == 0 )) || ! anisette_failed; then break; fi
@@ -106,6 +108,12 @@ pyd_key_push() {
     log "couldn't share the signing key with Pyd: $(echo "$out" | tail -1)"
   fi
   : > "$KEY_OUT"
+}
+# Tells Pyd this build is on the iPhone and when it was signed, so its Apps tab shows the expiry and stays in step.
+pyd_mark_installed() {
+  [[ -n "${PYD_SSH:-}" ]] || return 0
+  pyd_ssh "docker exec pyd python admin.py mark-installed $(shasum -a 256 "$1" | cut -d' ' -f1) $now" >/dev/null 2>&1 \
+    || log "couldn't tell Pyd about the install"
 }
 pyd_push_pairing() {
   local p sha
@@ -176,6 +184,7 @@ run_app() {
 
   if (( irc == 0 )); then
     echo "$now" > "$STATE/$name.signed"
+    pyd_mark_installed "$ipa"
     log "$name: installed on iPhone via isideload ($(basename "$ipa"))"
     notify "iPhone: $name installed" "$(basename "$ipa") is on your iPhone"
   elif [[ "$iout" == *"No devices found"* ]]; then

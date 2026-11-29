@@ -68,7 +68,7 @@ security add-generic-password -U -s sideload-apple -a "<your-apple-id>" -w
 Plug the iPhone in, unlock it, and tap **Trust** if asked. Then, in Terminal:
 
 ```sh
-~/.local/bin/isideload-install "<your-apple-id>" "$(security find-generic-password -s sideload-apple -w)" "/path/to/app.ipa"
+ISIDELOAD_PASSWORD="$(security find-generic-password -s sideload-apple -w)" ~/.local/bin/isideload-install "<your-apple-id>" - "/path/to/app.ipa"
 ```
 
 isideload asks for a 2FA code and a team selection. Answer them. After that, later runs don't ask for the 2FA code.
