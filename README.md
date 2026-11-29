@@ -4,7 +4,7 @@ Install your own iOS apps on your iPhone from a Mac with a free Apple ID. No pai
 
 ## What it does
 
-- **Watches for the iPhone** over USB or Wi-Fi sync. When an app's signature is close to expiring (less than 2 days left), it re-signs and installs the latest build.
+- **Watches for the iPhone** over USB or Wi-Fi sync. When an app's signature is close to expiring (less than 2 days left), it re-signs and installs the latest build. When one of your repos publishes a new release, it installs that within about 10 minutes of the iPhone being reachable, so updates arrive on their own.
 - **Gets the latest build** from apps you build yourself: any folder with an `install-latest.sh` that downloads the newest release `.ipa`. Or it uses a local `.ipa` file.
 - **Signs and installs headless** with [isideload](https://github.com/nab138/isideload) (MIT). Your Apple ID password comes from the macOS Keychain. After the first 2FA prompt, later runs don't ask again.
 - **Survives a down Apple login server.** It tries a list of anisette servers in turn.

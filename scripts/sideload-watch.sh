@@ -2,7 +2,7 @@
 # iphone-sideload watcher. Installs your apps on an iPhone with a free Apple ID, using isideload.
 #
 # Run by launchd every minute (installs only when the iPhone is reachable and a signature is
-# close to expiring) and by the menu bar app on demand (SIDELOAD_FORCE=1).
+# close to expiring, or a repo app has a newer GitHub release) and by the menu bar app on demand (SIDELOAD_FORCE=1).
 #
 #   sideload-watch.sh --list          print the configured app names, one per line
 #   SIDELOAD_FORCE=1                  install now, ignoring the timer and the Bonjour check
@@ -19,6 +19,7 @@ source "$CONFIG"
 PERIOD=$((7 * 86400))          # free Apple ID signature lifetime
 MIN_LEFT=$((2 * 86400))        # re-sign when less than this is left
 COOLDOWN=3600                  # after an attempt, wait before trying the same app again
+RELEASE_CHECK=600              # how often to ask GitHub whether a repo app has a newer release
 STATE="$HOME/.local/state/iphone-sideload"; mkdir -p "$STATE"
 FORCE="${SIDELOAD_FORCE:-}"; ONLY="${SIDELOAD_ONLY:-}"
 STOPPED=""                     # set when a problem affects every app (no iPhone, no login server)
@@ -141,18 +142,34 @@ if [[ -z "$FORCE" ]]; then
 fi
 pyd_push_pairing
 
+# The newest release tag of a repo app (asked at most every RELEASE_CHECK seconds; cached in state).
+latest_tag() {
+  local name="$1" repo="$2" t
+  if (( now - $(read_stamp "$name.checked") >= RELEASE_CHECK )); then
+    echo "$now" > "$STATE/$name.checked"
+    t=$(cd "$repo" && timeout 20 gh release view --json tagName --jq .tagName 2>/dev/null) && [[ -n "$t" ]] && echo "$t" > "$STATE/$name.latest"
+  fi
+  cat "$STATE/$name.latest" 2>/dev/null
+}
+
 # One app. $1 name, $2 repo folder (empty for a local IPA), $3 local IPA path (empty for a repo).
 # Returns 2 when the problem affects every app, so the caller stops.
 run_app() {
   local name="$1" repo="$2" ipa="$3" left why out acct pw
+  local latest="" have=""
   left=$(( $(read_stamp "$name.signed") + PERIOD - now ))
-  if [[ -z "$FORCE" ]]; then
-    (( left >= MIN_LEFT )) && return 0                          # still fresh
-    (( now - $(read_stamp "$name.tried") < COOLDOWN )) && return 0
+  if [[ -n "$repo" ]]; then
+    latest=$(latest_tag "$name" "$repo"); have=$(cat "$STATE/$name.version" 2>/dev/null)
   fi
-  echo "$now" > "$STATE/$name.tried"
+  local update=""; [[ -n "$latest" && -n "$have" && "$latest" != "$have" ]] && update=1
+  if [[ -z "$FORCE" ]]; then
+    (( left >= MIN_LEFT )) && [[ -z "$update" ]] && return 0     # still fresh and current
+    (( now - $(read_stamp "$name.tried") < COOLDOWN )) && [[ "$(cat "$STATE/$name.tried-for" 2>/dev/null)" == "$latest" ]] && return 0
+  fi
+  echo "$now" > "$STATE/$name.tried"; echo "$latest" > "$STATE/$name.tried-for"
 
   why="$(( left / 3600 ))h left on signature"
+  [[ -n "$update" ]] && why="new release $latest (have $have)"
   (( $(read_stamp "$name.signed") == 0 )) && why="never sideloaded"
   [[ -n "$FORCE" ]] && why="manual install requested"
   log "$name: $why; refreshing"
@@ -184,6 +201,7 @@ run_app() {
 
   if (( irc == 0 )); then
     echo "$now" > "$STATE/$name.signed"
+    v=$(basename "$ipa" .ipa | grep -oE 'v[0-9][0-9A-Za-z.+-]*$') && echo "$v" > "$STATE/$name.version"
     pyd_mark_installed "$ipa"
     log "$name: installed on iPhone via isideload ($(basename "$ipa"))"
     notify "iPhone: $name installed" "$(basename "$ipa") is on your iPhone"

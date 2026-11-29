@@ -18,6 +18,8 @@ Manual installs skip the Bonjour check and let isideload report the result, beca
 
 Free Apple IDs sign each app for 7 days. The watcher records the time of each successful install in `~/.local/state/iphone-sideload/<app>.signed`. The next install is due when less than 2 days are left, at 5 days after the last one.
 
+Repo apps also update on release: every 10 minutes (while the iPhone is reachable) the watcher asks GitHub for the newest release tag, and if it differs from the one it last installed (`<name>.version` in the state folder), it installs the new build right away, with the usual one-hour cooldown per version if it fails.
+
 The timer is kept on the Mac, not read from the phone. If you install an app some other way, the watcher doesn't know, and it re-signs on its own schedule. Manual installs always reset the timer.
 
 After a failed attempt, the watcher waits an hour (`<app>.tried`) before trying that app again. This stops a broken app from being retried every minute.
