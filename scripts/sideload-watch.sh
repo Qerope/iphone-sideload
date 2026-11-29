@@ -147,20 +147,6 @@ print(len(plistlib.loads(d[12:]).get("DeviceList", [])))
 PY
 }
 
-# Background runs only act when the iPhone is reachable. usbmuxd is the real test (Bonjour under launchd is
-# blocked by Local Network privacy, and sees iPhones usbmuxd can't use); Bonjour is the fallback without python3.
-# (The " Add " match skips dns-sd's header line, which also names the service.)
-if [[ -z "$FORCE" ]]; then
-  n=$(usbmux_devices)
-  if [[ -n "$n" ]]; then
-    (( n > 0 )) || exit 0
-  elif ! ioreg -p IOUSB -l -w0 2>/dev/null | grep -q '"USB Product Name" = "iPhone' \
-     && ! timeout 4 dns-sd -B _apple-mobdev2._tcp local. 2>/dev/null | grep -q ' Add '; then
-    exit 0
-  fi
-fi
-pyd_push_pairing
-
 # The newest release tag of a repo app (asked at most every RELEASE_CHECK seconds; cached in state).
 latest_tag() {
   local name="$1" repo="$2" t
@@ -170,6 +156,34 @@ latest_tag() {
   fi
   cat "$STATE/$name.latest" 2>/dev/null
 }
+
+# iPhone away: still hand new releases to Pyd, so the iPhone can update itself through Pyd's Apps tab.
+stage_for_pyd() {
+  [[ -n "${PYD_SSH:-}" ]] || return 0
+  local r name latest out ipa
+  for r in ${APP_REPOS[@]+"${APP_REPOS[@]}"}; do
+    name=$(basename "$r"); latest=$(latest_tag "$name" "$r")
+    [[ -n "$latest" && "$latest" != "$(cat "$STATE/$name.staged" 2>/dev/null)" ]] || continue
+    echo "$latest" > "$STATE/$name.staged"
+    out=$(IPA_DIR="$STATE/ipa" "$r/install-latest.sh" --no-launch 2>&1) || { log "$name: couldn't fetch $latest for Pyd"; continue; }
+    ipa=$(echo "$out" | sed -n 's/^iOS app: \(.*\) (sideload.*/\1/p' | tail -1)
+    [[ -f "$ipa" ]] && pyd_push_ipa "$name" "$ipa"
+  done
+}
+
+# Background runs only act when the iPhone is reachable. usbmuxd is the real test (Bonjour under launchd is
+# blocked by Local Network privacy, and sees iPhones usbmuxd can't use); Bonjour is the fallback without python3.
+# (The " Add " match skips dns-sd's header line, which also names the service.)
+if [[ -z "$FORCE" ]]; then
+  n=$(usbmux_devices)
+  if [[ -n "$n" ]]; then
+    (( n > 0 )) || { stage_for_pyd; exit 0; }
+  elif ! ioreg -p IOUSB -l -w0 2>/dev/null | grep -q '"USB Product Name" = "iPhone' \
+     && ! timeout 4 dns-sd -B _apple-mobdev2._tcp local. 2>/dev/null | grep -q ' Add '; then
+    stage_for_pyd; exit 0
+  fi
+fi
+pyd_push_pairing
 
 # One app. $1 name, $2 repo folder (empty for a local IPA), $3 local IPA path (empty for a repo).
 # Returns 2 when the problem affects every app, so the caller stops.
