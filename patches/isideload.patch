@@ -1,0 +1,98 @@
+diff --git a/examples/minimal/src/main.rs b/examples/minimal/src/main.rs
+index 2e26449..8ec7f90 100644
+--- a/examples/minimal/src/main.rs
++++ b/examples/minimal/src/main.rs
+@@ -4,10 +4,13 @@ use isideload::{
+     auth::apple_account::{AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse},
+     dev::{
+         certificates::DevelopmentCertificate, developer_session::DeveloperSession,
+-        teams::DeveloperTeam,
++        teams::{DeveloperTeam, TeamsApi},
+     },
+     sideload::{SideloaderBuilder, TeamSelection, builder::MaxCertsBehavior},
+-    util::{callbacks::ExtensionsBehaviorCallbackBox, keyring_storage::KeyringStorage},
++    util::{
++        callbacks::ExtensionsBehaviorCallbackBox, keyring_storage::KeyringStorage,
++        storage::SideloadingStorage,
++    },
+ };
+ use std::{env, path::PathBuf};
+ 
+@@ -107,16 +110,23 @@ async fn main() {
+ 
+     let account = AppleAccount::builder(apple_id)
+         .anisette_provider(
+-            RemoteV3AnisetteProvider::default()
+-                .unwrap()
+-                .set_serial_number("2".to_string()),
++            {
++                // ANISETTE_URL overrides the default anisette server (e.g. when it is down).
++                let provider = RemoteV3AnisetteProvider::default()
++                    .unwrap()
++                    .set_serial_number("2".to_string());
++                match env::var("ANISETTE_URL") {
++                    Ok(url) => provider.set_url(&url),
++                    Err(_) => provider,
++                }
++            },
+         )
+         .login(apple_password, get_2fa_code)
+         .await;
+ 
+     let mut account = account.unwrap();
+ 
+-    let dev_session = DeveloperSession::from_account(&mut account)
++    let mut dev_session = DeveloperSession::from_account(&mut account)
+         .await
+         .expect("Failed to create developer session");
+ 
+@@ -185,6 +195,24 @@ async fn main() {
+         ))
+     };
+ 
++    // Sharing the signing key with Pyd (iphone-sideload): PYD_KEY_NAME is the keyring entry isideload keeps the
++    // key under ("<sha256 of the Apple ID>/key"). PYD_KEY_IMPORT=<file> replaces that key before signing (a key
++    // Pyd's server made); PYD_KEY_EXPORT=<file> writes "<team id>\n<key, base64 PKCS#8>" after a successful install.
++    // With the same key and the "AltStore" machine name (plumesign's), both reuse one certificate instead of
++    // revoking each other's.
++    let key_storage = KeyringStorage::new("minimal".to_string());
++    let key_name = env::var("PYD_KEY_NAME").ok();
++    if let (Some(name), Ok(file)) = (&key_name, env::var("PYD_KEY_IMPORT")) {
++        let key = std::fs::read_to_string(&file).expect("Failed to read PYD_KEY_IMPORT");
++        key_storage.store(name, key.trim()).expect("Failed to store the imported key");
++        println!("Imported the signing key from Pyd");
++    }
++    let team_id = dev_session
++        .list_teams()
++        .await
++        .ok()
++        .and_then(|t| t.first().map(|t| t.team_id.clone()));
++
+     let mut sideloader = SideloaderBuilder::<_, ExtensionsBehaviorCallbackBox>::new(
+         dev_session,
+         apple_id.to_string(),
+@@ -192,7 +220,7 @@ async fn main() {
+     .team_selection(TeamSelection::PromptOnce(team_selection_prompt))
+     .max_certs_behavior(MaxCertsBehavior::Prompt(cert_selection_prompt))
+     .storage(Box::new(KeyringStorage::new("minimal".to_string())))
+-    .machine_name("isideload-minimal".to_string())
++    .machine_name("AltStore".to_string())
+     .build();
+ 
+     let result = sideloader
+@@ -205,7 +233,14 @@ async fn main() {
+         )
+         .await;
+     match result {
+-        Ok(_) => println!("App installed successfully"),
++        Ok(_) => {
++            println!("App installed successfully");
++            if let (Some(name), Ok(file), Some(team)) = (&key_name, env::var("PYD_KEY_EXPORT"), &team_id) {
++                if let Ok(Some(key)) = key_storage.retrieve(name) {
++                    let _ = std::fs::write(&file, format!("{}\n{}\n", team, key));
++                }
++            }
++        }
+         Err(e) => panic!("{}", e),
+     }
+ }

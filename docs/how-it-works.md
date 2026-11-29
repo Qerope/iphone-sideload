@@ -53,9 +53,12 @@ If isideload fails for any other reason, the watcher opens the `.ipa` in Sideloa
 
 With `PYD_SSH` set in the config (your Pyd server's SSH login), the watcher also:
 
-1. **Adds each fetched `.ipa` to Pyd** (`docker exec -i pyd python admin.py add-ipa`), once per new build. It appears in Pyd › Devices › Apps on the iPhone.
-2. **Uploads the iPhone's pairing file** while the phone is connected (at most once a day, and only when it changed). `scripts/pyd-pairing.py` reads it from usbmuxd, so no root and no extra tools are needed. Pyd keeps it encrypted, and the iPhone downloads it.
+1. **Shares the signing key** (see below).
+2. **Adds each fetched `.ipa` to Pyd** (`docker exec -i pyd python admin.py add-ipa`), once per new build. It appears in Pyd › Devices › Apps on the iPhone.
+3. **Uploads the iPhone's pairing file** while the phone is connected (at most once a day, and only when it changed). `scripts/pyd-pairing.py` reads it from usbmuxd, so no root and no extra tools are needed. Pyd keeps it encrypted, and the iPhone downloads it.
 
 On the iPhone, Pyd's Apps tab signs through the Pyd server with your Apple ID (Impactor's `plumesign`, using the same anisette servers with failover) and installs through LocalDevVPN. It refreshes apps when fewer than 3 days are left. The Mac path still works as before, so whichever one gets there first renews the app.
 
-**One signing certificate per tool.** isideload and plumesign each make their own development certificate. Apple limits how many certificates an account can have. If plumesign hits that limit, it revokes an older one, and apps signed with the revoked certificate stop opening until they are re-signed. If that happens, re-sign from the side you use most, or use only one of the two signers with an account.
+**One signing certificate for both.** Apple limits how many development certificates a free account has, and both isideload and plumesign revoke an old one when they hit the limit, which stops the apps signed with it from opening. So the patched `isideload-install` signs under plumesign's machine name (`AltStore`), and the watcher shares its key with Pyd. After each install, it uploads the key (`admin.py set-signing-key`), and the server puts it where plumesign looks for it. Both sides then find and reuse the same certificate. If plumesign ever has to make a new certificate, the server keeps the new key and the watcher imports it into isideload's keychain entry before its next install. The key travels only over SSH, is stored encrypted on the server, and only its hash is kept in the watcher's state.
+
+The first install after this change makes one new `AltStore` certificate (the old `isideload-minimal` one is no longer used). If the account is at its certificate limit, run `isideload-install` once in Terminal and choose which old certificate to revoke.

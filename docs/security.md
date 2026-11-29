@@ -14,7 +14,7 @@ Each login sends device-identifying data to an anisette server. The servers in t
 ## What this repo does and doesn't contain
 
 - No Apple ID, password, token, or `.ipa` file. `.gitignore` excludes `*.ipa`, `*.mobileprovision`, and `config.sh` from this repo.
-- The isideload source isn't vendored. `install.sh` clones it from upstream at a pinned commit and applies `patches/isideload-anisette-url.patch`.
+- The isideload source isn't vendored. `install.sh` clones it from upstream at a pinned commit and applies `patches/isideload.patch` (configurable anisette server; key sharing with Pyd).
 - Your personal config lives in `~/.config/iphone-sideload/`, outside the repo.
 
 ## Apple's limits

@@ -51,7 +51,7 @@ Full steps are in [docs/setup.md](docs/setup.md).
 | `menu/` | Menu bar app source (Swift, built with `swiftc`) |
 | `launchd/` | LaunchAgent templates for the watcher and the menu |
 | `scripts/pyd-pairing.py` | Reads the iPhone's pairing file from usbmuxd, for Pyd |
-| `patches/isideload-anisette-url.patch` | Makes isideload's anisette server configurable |
+| `patches/isideload.patch` | Makes isideload's anisette server configurable, and shares its signing key and certificate with Pyd |
 
 ## Docs
 

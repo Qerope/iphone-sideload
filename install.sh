@@ -36,12 +36,12 @@ else
   echo "Created $CONF/config.sh. Edit it to list your apps."
 fi
 
-step "isideload installer (upstream at $ISIDELOAD_REV + anisette URL patch)"
+step "isideload installer (upstream at $ISIDELOAD_REV + patches/isideload.patch)"
 SRC="$SHARE/isideload-src"
 [[ -d "$SRC/.git" ]] || git clone --quiet "$ISIDELOAD_REPO" "$SRC"
 git -C "$SRC" fetch --quiet origin
 git -C "$SRC" checkout --quiet -f "$ISIDELOAD_REV"
-git -C "$SRC" apply "$HERE/patches/isideload-anisette-url.patch"
+git -C "$SRC" apply "$HERE/patches/isideload.patch"
 (cd "$SRC/examples/minimal" && cargo build --release --quiet)
 install -m 755 "$SRC/target/release/minimal" "$BIN/isideload-install"
 

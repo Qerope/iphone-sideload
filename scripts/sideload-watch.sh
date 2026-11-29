@@ -39,13 +39,22 @@ if [[ "${1:-}" == "--list" ]]; then app_names; exit 0; fi
 # Run isideload-install, rotating through the anisette servers while they are unreachable.
 # Sets iout (combined output) and irc (exit status).
 install_ipa() {
-  local acct="$1" pw="$2" ipa="$3" u
+  local acct="$1" pw="$2" ipa="$3" u keyenv=()
+  if [[ -n "${PYD_SSH:-}" ]]; then
+    pyd_key_pull
+    keyenv=(PYD_KEY_NAME="$(printf %s "$acct" | shasum -a 256 | cut -c1-64)/key" PYD_KEY_EXPORT="$KEY_OUT")
+    [[ -s "$KEY_IN" ]] && keyenv+=(PYD_KEY_IMPORT="$KEY_IN")
+  fi
   for u in ${ANISETTE_URLS[@]+"${ANISETTE_URLS[@]}"}; do
-    iout=$(ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
+    iout=$(env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" "$pw" "$ipa" 2>&1); irc=$?
     printf '%s\n' "$iout" >> "$STATE/isideload.log"
-    if (( irc == 0 )) || [[ "$iout" != *anisette* ]]; then return; fi
+    if (( irc == 0 )) || [[ "$iout" != *anisette* ]]; then break; fi
     log "anisette server $u unreachable; trying the next one"
   done
+  if [[ -n "${PYD_SSH:-}" ]] && (( irc == 0 )); then
+    [[ "$iout" == *"Imported the signing key from Pyd"* ]] && { rm -f "$KEY_IN"; log "using Pyd's signing key"; }
+    pyd_key_push
+  fi
 }
 
 # Pyd integration (PYD_SSH): hand each fetched .ipa to the Pyd server, so the iPhone's Apps tab can re-sign
@@ -61,6 +70,34 @@ pyd_push_ipa() {
   else
     log "$name: couldn't add to Pyd: $(echo "$out" | tail -1)"
   fi
+}
+# One development certificate for both signers. isideload-install (patched) signs as "AltStore", plumesign's
+# machine name, and its key is shared with the Pyd server, so neither side creates a second certificate or
+# revokes the other's. After an install the Mac uploads its key; when plumesign had to make a new certificate,
+# Pyd's newer key is imported here before the next install. Only key hashes are kept in $STATE.
+KEY_IN=$(mktemp); KEY_OUT=$(mktemp); chmod 600 "$KEY_IN" "$KEY_OUT"; trap 'rm -f "$KEY_IN" "$KEY_OUT"' EXIT
+KEY_PULLED=""
+key_hash() { tail -n +2 "$1" | head -1 | tr -d '[:space:]' | shasum -a 256 | cut -d' ' -f1; }
+pyd_key_pull() {
+  [[ -n "$KEY_PULLED" ]] && return 0
+  KEY_PULLED=1; : > "$KEY_IN"
+  local k
+  k=$(pyd_ssh "docker exec pyd python admin.py get-signing-key" 2>/dev/null) || return 0
+  [[ "$(sed -n 3p <<< "$k")" == pyd ]] || return 0              # only keys plumesign made need importing
+  printf '%s\n' "$k" > "$KEY_IN"
+  [[ "$(key_hash "$KEY_IN")" == "$(cat "$STATE/pyd-key" 2>/dev/null)" ]] && : > "$KEY_IN" && return 0
+  sed -n 2p <<< "$k" > "$KEY_IN"                                # isideload wants just the base64 key
+}
+pyd_key_push() {
+  [[ -s "$KEY_OUT" ]] || return 0
+  local h; h=$(key_hash "$KEY_OUT")
+  [[ "$h" == "$(cat "$STATE/pyd-key" 2>/dev/null)" ]] && return 0
+  if out=$(pyd_ssh "docker exec -i pyd python admin.py set-signing-key" < "$KEY_OUT" 2>&1); then
+    echo "$h" > "$STATE/pyd-key"; log "Pyd: $out"
+  else
+    log "couldn't share the signing key with Pyd: $(echo "$out" | tail -1)"
+  fi
+  : > "$KEY_OUT"
 }
 pyd_push_pairing() {
   local p sha

@@ -22,7 +22,7 @@ cd iphone-sideload
 `install.sh` does these things, and it can be re-run safely:
 
 - copies the watcher to `~/.local/bin/sideload-watch.sh`
-- clones isideload into `~/.local/share/iphone-sideload/isideload-src`, checks out the pinned commit, applies `patches/isideload-anisette-url.patch`, and builds it to `~/.local/bin/isideload-install`
+- clones isideload into `~/.local/share/iphone-sideload/isideload-src`, checks out the pinned commit, applies `patches/isideload.patch`, and builds it to `~/.local/bin/isideload-install`
 - builds the menu bar app to `~/Applications/Sideload Menu.app`
 - writes two LaunchAgents to `~/Library/LaunchAgents` and loads them (the watcher every 60 seconds, the menu at login)
 - creates `~/.config/iphone-sideload/config.sh` if it doesn't exist. An existing file is never overwritten.
