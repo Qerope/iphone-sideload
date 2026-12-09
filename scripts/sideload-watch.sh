@@ -20,6 +20,8 @@ ISIDELOAD_BIN="${SIDELOAD_BIN:-$ISIDELOAD_BIN}"   # set by an app that bundles i
 PERIOD=$((7 * 86400))          # free Apple ID signature lifetime
 MIN_LEFT=$((2 * 86400))        # re-sign when less than this is left
 COOLDOWN=3600                  # after an attempt, wait before trying the same app again
+INSTALL_LIMIT=900               # stop an isideload run after this long (it can hang when the iPhone drops off Wi-Fi)
+FETCH_LIMIT=600                 # same for downloading a build
 RELEASE_CHECK=600              # how often to ask GitHub whether a repo app has a newer release
 STATE="$HOME/.local/state/iphone-sideload"; mkdir -p "$STATE"
 FORCE="${SIDELOAD_FORCE:-}"; ONLY="${SIDELOAD_ONLY:-}"
@@ -52,12 +54,12 @@ install_ipa() {
     [[ -s "$KEY_IN" ]] && keyenv+=(PYD_KEY_IMPORT="$KEY_IN")
   fi
   for u in ${ANISETTE_URLS[@]+"${ANISETTE_URLS[@]}"}; do
-    iout=$(ISIDELOAD_PASSWORD="$pw" env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" - "$ipa" 2>&1); irc=$?
+    iout=$(ISIDELOAD_PASSWORD="$pw" env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" timeout "$INSTALL_LIMIT" "$ISIDELOAD_BIN" "$acct" - "$ipa" 2>&1); irc=$?
     printf '%s\n' "$iout" >> "$STATE/isideload.log"
     # A dropped connection to the iPhone mid-transfer (common over Wi-Fi) is worth one more try.
     if (( irc != 0 )) && [[ "$iout" == *"device socket io failed"* ]]; then
       log "connection to the iPhone dropped during the transfer; trying once more"
-      iout=$(ISIDELOAD_PASSWORD="$pw" env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" "$ISIDELOAD_BIN" "$acct" - "$ipa" 2>&1); irc=$?
+      iout=$(ISIDELOAD_PASSWORD="$pw" env ${keyenv[@]+"${keyenv[@]}"} ANISETTE_URL="$u" timeout "$INSTALL_LIMIT" "$ISIDELOAD_BIN" "$acct" - "$ipa" 2>&1); irc=$?
       printf '%s\n' "$iout" >> "$STATE/isideload.log"
     fi
     if (( irc == 0 )) || ! anisette_failed; then break; fi
@@ -167,7 +169,7 @@ stage_for_pyd() {
     name=$(basename "$r"); latest=$(latest_tag "$name" "$r")
     [[ -n "$latest" && "$latest" != "$(cat "$STATE/$name.staged" 2>/dev/null)" ]] || continue
     echo "$latest" > "$STATE/$name.staged"
-    out=$(IPA_DIR="$STATE/ipa" "$r/install-latest.sh" --no-launch 2>&1) || { log "$name: couldn't fetch $latest for Pyd"; continue; }
+    out=$(IPA_DIR="$STATE/ipa" timeout "$FETCH_LIMIT" "$r/install-latest.sh" --no-launch 2>&1) || { log "$name: couldn't fetch $latest for Pyd"; continue; }
     ipa=$(echo "$out" | sed -n 's/^iOS app: \(.*\) (sideload.*/\1/p' | tail -1)
     [[ -f "$ipa" ]] && pyd_push_ipa "$name" "$ipa"
   done
@@ -218,7 +220,7 @@ run_app() {
 
   if [[ -n "$repo" ]]; then
     # IPA_DIR: launchd jobs can't write to ~/Downloads (macOS privacy), so keep the .ipa in state.
-    if ! out=$(IPA_DIR="$STATE/ipa" "$repo/install-latest.sh" --no-launch 2>&1); then
+    if ! out=$(IPA_DIR="$STATE/ipa" timeout "$FETCH_LIMIT" "$repo/install-latest.sh" --no-launch 2>&1); then
       log "$name: install-latest.sh failed: $(echo "$out" | tail -3 | tr '\n' ' ')"
       notify "iPhone: $name failed" "Could not fetch the latest build. See watch.log."
       return 0
@@ -250,6 +252,10 @@ run_app() {
   elif [[ "$iout" == *"No devices found"* ]]; then
     log "$name: no iPhone reachable over USB or Wi-Fi"
     notify "iPhone Sideload" "No iPhone found. Connect it by USB or Wi-Fi and try again."
+    return 2
+  elif (( irc == 124 )); then
+    log "$name: isideload stopped after $((INSTALL_LIMIT / 60)) minutes without finishing; will retry"
+    notify "iPhone: $name" "The install stalled and was stopped. It will be retried."
     return 2
   elif anisette_failed; then
     log "$name: all anisette servers unreachable ($(echo "${ANISETTE_URLS[*]}"))"
