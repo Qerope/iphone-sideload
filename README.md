@@ -11,6 +11,10 @@ Install your own iOS apps on your iPhone from a Mac with a free Apple ID. No pai
 - **Menu bar app** with one item per app and an **Install All** item.
 - **Works with [Pyd](https://github.com/Qerope/Pyd)'s Apps tab (optional).** Set `PYD_SSH`, and every build the watcher fetches is also added to Pyd, along with the iPhone's pairing file. Away from the Mac, the iPhone then re-signs and installs those apps on itself through LocalDevVPN, like SideStore. See [How it works](docs/how-it-works.md#pyd-the-iphone-refreshes-itself).
 
+## Inside Pyd
+
+The [Pyd](https://github.com/Qerope/Pyd) Mac app bundles this watcher and isideload (`Pyd/Sideload/`) and runs them itself every minute, with an **Install on iPhone** menu in its menu bar item. It uses the same config, Keychain item and state folder. Pyd's copy stays off while this repo's LaunchAgent is installed, so remove that (`launchctl bootout gui/$(id -u)/com.iphone-sideload.watch` and delete its plist) when you switch.
+
 ## Requirements
 
 - A Mac on macOS 13 or later, with Xcode Command Line Tools (`xcode-select --install`)
