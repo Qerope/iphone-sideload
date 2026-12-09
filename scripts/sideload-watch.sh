@@ -15,6 +15,7 @@ CONFIG="${SIDELOAD_CONFIG:-$HOME/.config/iphone-sideload/config.sh}"
 [[ -f "$CONFIG" ]] || { echo "No config at $CONFIG. Run install.sh first." >&2; exit 1; }
 # shellcheck source=/dev/null
 source "$CONFIG"
+ISIDELOAD_BIN="${SIDELOAD_BIN:-$ISIDELOAD_BIN}"   # set by an app that bundles its own isideload (Pyd)
 
 PERIOD=$((7 * 86400))          # free Apple ID signature lifetime
 MIN_LEFT=$((2 * 86400))        # re-sign when less than this is left
@@ -86,7 +87,8 @@ pyd_push_ipa() {
 # machine name, and its key is shared with the Pyd server, so neither side creates a second certificate or
 # revokes the other's. After an install the Mac uploads its key; when plumesign had to make a new certificate,
 # Pyd's newer key is imported here before the next install. Only key hashes are kept in $STATE.
-KEY_IN=$(mktemp); KEY_OUT=$(mktemp); chmod 600 "$KEY_IN" "$KEY_OUT"; trap 'rm -f "$KEY_IN" "$KEY_OUT"' EXIT
+KEY_IN=$(mktemp); KEY_OUT=$(mktemp); chmod 600 "$KEY_IN" "$KEY_OUT"
+trap 'rm -f "$KEY_IN" "$KEY_OUT"; [[ -n "${LOCKED:-}" ]] && rm -f "$STATE/run.pid"' EXIT
 KEY_PULLED=""
 key_hash() { tail -n +2 "$1" | head -1 | tr -d '[:space:]' | shasum -a 256 | cut -d' ' -f1; }
 pyd_key_pull() {
@@ -121,7 +123,7 @@ pyd_push_pairing() {
   [[ -n "${PYD_SSH:-}" ]] || return 0
   (( now - $(read_stamp pyd-pairing.tried) < 86400 )) && return 0
   p=$(mktemp); trap 'rm -f "$p"' RETURN
-  "$(dirname "$0")/pyd-pairing.py" > "$p" 2>/dev/null || return 0      # no iPhone on USB right now
+  python3 "$(dirname "$0")/pyd-pairing.py" > "$p" 2>/dev/null || return 0      # no iPhone on USB right now
   echo "$now" > "$STATE/pyd-pairing.tried"
   sha=$(shasum -a 256 "$p" | cut -d' ' -f1)
   [[ "$(cat "$STATE/pyd-pairing" 2>/dev/null)" == "$sha" ]] && return 0
@@ -170,6 +172,13 @@ stage_for_pyd() {
     [[ -f "$ipa" ]] && pyd_push_ipa "$name" "$ipa"
   done
 }
+
+# One run at a time: a long install can outlast the next minute's run, or a run started from the menu.
+if kill -0 "$(cat "$STATE/run.pid" 2>/dev/null)" 2>/dev/null; then
+  [[ -n "$FORCE" ]] && log "another run is in progress; skipped"
+  exit 0
+fi
+echo $$ > "$STATE/run.pid"; LOCKED=1
 
 # Background runs only act when the iPhone is reachable. usbmuxd is the real test (Bonjour under launchd is
 # blocked by Local Network privacy, and sees iPhones usbmuxd can't use); Bonjour is the fallback without python3.
