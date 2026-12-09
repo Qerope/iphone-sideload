@@ -1,5 +1,7 @@
 # iphone-sideload
 
+> **Archived.** The watcher now lives in [Pyd](https://github.com/Qerope/Pyd) (`Pyd/Sideload/`), which runs it from its Mac app and talks to the Pyd server through its own API. The standalone version is kept as it was in [`archive/`](archive/); paths below are relative to that folder.
+
 Install your own iOS apps on your iPhone from a Mac with a free Apple ID. No paid developer account and no Xcode project needed. A watcher re-signs the apps before the 7-day signature expires, and a menu bar app installs any of them on demand.
 
 ## What it does
